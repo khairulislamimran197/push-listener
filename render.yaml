@@ -1,0 +1,13 @@
+# Render Blueprint. Put this file in the ROOT of the push-listener repo.
+services:
+  - type: worker
+    name: project-dev-push-listener
+    runtime: node
+    plan: starter            # Background Workers are paid on Render
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false          # you paste the value in the Render dashboard; it is never stored in git

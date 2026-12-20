@@ -1,0 +1,10 @@
+{
+  "name": "project-dev-push-listener",
+  "version": "2.0.0",
+  "description": "Sends FCM push for new Project Dev notifications. Runs on your PC.",
+  "main": "index.js",
+  "private": true,
+  "scripts": { "start": "node index.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "firebase-admin": "^12.0.0" }
+}
