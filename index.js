@@ -1,14 +1,16 @@
-// Project Dev push listener.
+// Project Dev push listener (Render Web Service, free plan).
 //
 // 1. Watches the "notifications" node in Realtime Database.
 // 2. For every NEW entry, sends an FCM DATA message to topic "all".
 //    The app's PushService.kt builds the notification on the phone (with picture, if any).
 // 3. Writes pushStatus ("sent" or "failed: ...") back to the entry.
+// 4. Runs a tiny HTTP server so Render can keep it up. GET /health returns status only, never the key.
 //
 // The key is read from the environment variable FIREBASE_SERVICE_ACCOUNT_JSON (for Render),
-// or from serviceAccountKey.json next to this file (for your PC). It is never printed.
+// or from serviceAccountKey.json next to this file (for a PC). It is never printed.
 
 const fs = require("fs");
+const http = require("http");
 const path = require("path");
 const admin = require("firebase-admin");
 
@@ -16,6 +18,12 @@ const EXPECTED_PROJECT = "project-dev-47d7a";
 const DATABASE_URL = `https://${EXPECTED_PROJECT}-default-rtdb.firebaseio.com`;
 const NODE = "notifications";
 const TOPIC = "all";
+
+const startedAt = Date.now();
+let listening = false;
+let pushesSent = 0;
+let lastPushAt = null;
+let lastError = null;
 
 function loadServiceAccount() {
   const fromEnv = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
@@ -34,6 +42,25 @@ function loadServiceAccount() {
   console.error("No key found. Set FIREBASE_SERVICE_ACCOUNT_JSON, or put serviceAccountKey.json next to index.js.");
   process.exit(1);
 }
+
+// Health endpoint: Render checks it, and an external pinger (UptimeRobot) calls it so the service does not sleep.
+const PORT = Number(process.env.PORT) || 10000;
+http.createServer((req, res) => {
+  if (req.url === "/" || req.url === "/health") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({
+      ok: true,
+      listening,
+      pushesSent,
+      lastPushAt,
+      lastError,
+      uptimeSec: Math.round((Date.now() - startedAt) / 1000),
+    }));
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+}).listen(PORT, "0.0.0.0", () => console.log("health server on port", PORT));
 
 const serviceAccount = loadServiceAccount();
 if (serviceAccount.project_id !== EXPECTED_PROJECT) {
@@ -64,9 +91,12 @@ async function pushOne(snap) {
       data: { title, message, image, projectId, id: snap.key },
       android: { priority: "high" },
     });
-    console.log(new Date().toISOString(), "sent", snap.key, messageId);
+    pushesSent += 1;
+    lastPushAt = new Date().toISOString();
+    console.log(lastPushAt, "sent", snap.key, messageId);
     await ref.child(snap.key).update({ pushStatus: "sent", pushedAt: Date.now() });
   } catch (e) {
+    lastError = String(e.message || e.code || "unknown").slice(0, 200);
     console.error(new Date().toISOString(), "push failed", snap.key, e.code || "", e.message);
     await ref.child(snap.key).update({
       pushStatus: ("failed: " + (e.message || e.code || "unknown")).slice(0, 150),
@@ -84,8 +114,12 @@ ref.once("value").then((all) => {
     if (known.has(snap.key)) return;
     known.add(snap.key);
     pushOne(snap);
-  }, (err) => console.error("database listener error:", err.message));
+  }, (err) => {
+    lastError = err.message;
+    console.error("database listener error:", err.message);
+  });
 
+  listening = true;
   console.log(`Project Dev push listener running (${EXPECTED_PROJECT}).`);
 }).catch((err) => {
   console.error("startup failed:", err.message);

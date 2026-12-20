@@ -1,107 +1,120 @@
-# Project Dev push listener
+# Project Dev push listener (Render Web Service, free plan)
 
 Sends an FCM push to every Project Dev phone when a new entry is written to `notifications`
-in Realtime Database. It runs as a Render Background Worker (24/7).
+in Realtime Database.
 
 Files:
-- `index.js`        the listener
-- `package.json`    dependencies (firebase-admin)
-- `render.yaml`     Render Blueprint (worker config)
-- `.gitignore`      keeps the key and node_modules out of git
+- `index.js`                 the listener and a small health endpoint
+- `package.json`             dependencies (firebase-admin)
+- `render.yaml`              Render Blueprint for a FREE Web Service
+- `render-worker.yaml.example`  alternative for a paid Background Worker
+- `.gitignore`               keeps the key and node_modules out of git
 
 ---------------------------------------------------------------------
 ## 1. Create a new service account key (do this first)
 
 The old Easy Pay key was inside an APK, so treat it as leaked: revoke it.
 
-1. Open Firebase Console → project **project-dev-47d7a** → ⚙ Project settings → Service accounts.
-2. Click **Manage service account permissions** (opens Google Cloud IAM), find the Firebase Admin SDK
-   service account, and delete any old keys you do not use.
-3. Back in Firebase Console, click **Generate new private key** → Generate key.
-4. A JSON file downloads. Keep it private. You will paste its content into Render in step 5.
+1. Firebase Console → project **project-dev-47d7a** → ⚙ Project settings → Service accounts.
+2. Click **Manage service account permissions** (Google Cloud IAM), and delete old keys you do not use.
+3. Back in Firebase Console, click **Generate new private key**. A JSON file downloads. Keep it private.
 
-## 2. Test on your PC first (optional, recommended)
+## 2. Test on your PC first (optional)
 
-1. Put the downloaded file in this folder and name it `serviceAccountKey.json`.
-2. Run `npm install` then `npm start`.
-3. You should see `Project Dev push listener running (project-dev-47d7a).`
+1. Save the JSON as `serviceAccountKey.json` in this folder.
+2. `npm install`, then `npm start`.
+3. Open http://localhost:10000/health in a browser. You should see `"listening": true`.
 4. Send a notification from the Admin app. The terminal shows `sent <id>`.
-5. Stop with Ctrl+C. Delete `serviceAccountKey.json` from the PC when the Render setup works.
+5. Ctrl+C to stop. Delete `serviceAccountKey.json` from the PC once Render works.
 
-## 3. Put the code on GitHub (private repo)
+## 3. Put the code on GitHub (private)
 
 1. Create a **private** GitHub repository, for example `project-dev-push-listener`.
-2. Upload these files to the ROOT of the repo: `index.js`, `package.json`, `render.yaml`,
+2. Upload to the ROOT: `index.js`, `package.json`, `render.yaml`, `render-worker.yaml.example`,
    `.gitignore`, `README.md`.
-3. Do NOT upload `serviceAccountKey.json` or `node_modules`. `.gitignore` already blocks them.
-4. Check on GitHub that the file list has no key file.
+3. Do NOT upload `serviceAccountKey.json` or `node_modules`.
 
-## 4. Create the worker on Render
+## 4. Create the Web Service on Render
 
-1. Sign up at https://render.com and connect your GitHub account.
-2. Option A (easiest): New → **Blueprint** → select the repo → Apply. Render reads `render.yaml`.
-   Option B: New → **Background Worker** → select the repo → Runtime: Node →
-   Build Command: `npm install` → Start Command: `npm start` → Plan: Starter.
-3. Choose a region near you (for example Singapore).
+1. Sign up at https://render.com and connect GitHub.
+2. Option A: New → **Blueprint** → select the repo → Apply. Render reads `render.yaml`.
+   Option B: New → **Web Service** → select the repo →
+   - Runtime: Node
+   - Build Command: `npm install`
+   - Start Command: `npm start`
+   - Instance Type: **Free**
+   - Health Check Path: `/health`
+3. Choose a region near you.
 
 ## 5. Add the key as an environment variable
 
-1. Open the worker → **Environment** tab.
-2. Add variable: key `FIREBASE_SERVICE_ACCOUNT_JSON`.
-3. Value: open the downloaded JSON file in a text editor, select all, copy, and paste the whole content
-   (the `{ ... }` with all lines). Save.
-4. Render redeploys automatically.
+1. Service → **Environment** tab → Add variable.
+2. Key: `FIREBASE_SERVICE_ACCOUNT_JSON`
+3. Value: open the JSON file, copy everything (`{` to `}`), paste. Save. Render redeploys.
 
-Do not copy the key into the code, the README, a chat, or a screenshot.
+Never paste the key into code, README, chat, or a screenshot.
 
 ## 6. Check it is running
 
-1. Open the worker → **Logs**.
-2. Expected first lines: `Ignoring N existing notification(s).` and
-   `Project Dev push listener running (project-dev-47d7a).`
-3. If you see `FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON`, the paste was incomplete. Paste again.
-4. If you see `This key belongs to ...`, the key is from another project. Use the key for project-dev-47d7a.
+1. Service → **Logs**. You should see:
+   - `health server on port 10000`
+   - `Ignoring N existing notification(s).`
+   - `Project Dev push listener running (project-dev-47d7a).`
+2. Open `https://<your-service>.onrender.com/health`. It should show `"listening": true`.
 
-## 7. End-to-end test
+Your service URL is shown at the top of the Render service page.
 
-1. Open the Project Dev Admin app → Notify → Send notification (title + message).
+## 7. Keep it awake (required on the free plan)
+
+Render's free Web Service sleeps after about 15 minutes with no incoming HTTP requests. A sleeping
+service does not listen for notifications, so pushes would be missed. Use a free external pinger:
+
+1. Create a free account at https://uptimerobot.com.
+2. Add New Monitor → type **HTTP(s)** → URL `https://<your-service>.onrender.com/health` →
+   Monitoring Interval **5 minutes**.
+3. Save. The monitor should show "Up".
+
+The pinger's requests keep the service awake. Outgoing connections to Firebase do not count as activity,
+so the pinger is needed.
+
+## 8. End-to-end test
+
+1. Admin app → Notify → Send notification.
 2. Render Logs show `sent <id>`.
-3. The entry in the Admin list shows `Push: sent to all phones`.
-4. The phone shows the push (with picture if you attached one).
+3. The Admin list shows `Push: sent to all phones` for that entry.
+4. The phone gets the push, with the picture if one was attached.
 
-Notifications created while the worker is down are not pushed when it comes back. They still appear
-in the app's Notifications page.
+## 9. Phone checklist
 
-## 8. Phone checklist
+- Notification permission allowed (Android 13+).
+- Xiaomi / HyperOS / MIUI: Autostart ON, Battery saver → No restrictions.
+- The app must be the latest build (v37 or newer).
 
-- Notification permission allowed (Android 13+: the app asks on first open).
-- Xiaomi / HyperOS / MIUI: Settings → Apps → Project Dev → Autostart ON; Battery saver → No restrictions.
-- The phone must have internet. The app must be installed from this build (v37 or newer).
+## 10. Limits to know
 
-## 9. Operations
+- The free plan gives 750 instance hours per month. One service running 24/7 uses about 744 hours,
+  so keep only this one free web service on that account.
+- After a redeploy or a Render restart, notifications created during that short downtime are not pushed.
+  They still appear in the app's Notifications page.
+- Free instances can be slow to respond right after waking. Keeping the pinger running avoids this.
 
-- **Restart:** Render dashboard → Manual Deploy → Restart, or push a commit.
-- **Cost:** Background Workers are paid on Render. Check the current price on the Render pricing page.
-- **Change the key:** create a new key in Firebase, paste it into the Environment variable, then
-  delete the old key in Google Cloud IAM.
-- **Stop sending:** Render dashboard → Suspend the worker.
+## 11. Security checklist
 
-## 10. Security checklist
-
-- [ ] The GitHub repo is private.
-- [ ] `serviceAccountKey.json` is not in the repo, not in any zip, not in chat.
+- [ ] GitHub repo is private.
+- [ ] `serviceAccountKey.json` is not in the repo, a zip, or chat.
 - [ ] The key is only in the Render environment variable.
 - [ ] Old keys are deleted in Google Cloud IAM.
-- [ ] The local `serviceAccountKey.json` on your PC is deleted after Render works.
-- [ ] Render Logs never show the key (this code does not print it).
+- [ ] Local `serviceAccountKey.json` on the PC is deleted.
+- [ ] `/health` shows status only, never the key.
 
 ## Troubleshooting
 
-| Log message | Meaning | Fix |
+| Log or symptom | Meaning | Fix |
 |---|---|---|
-| `No key found` | Env var empty and no local file | Add `FIREBASE_SERVICE_ACCOUNT_JSON` in Render |
-| `not valid JSON` | Pasted text is broken | Paste the full file content again |
-| `This key belongs to ...` | Key from another project | Generate a key for project-dev-47d7a |
-| `push failed ... messaging/...` | FCM rejected the send | Copy the line and check the error text |
-| `database listener error` | Database URL or permission problem | Check DATABASE_URL and the key's role |
-| Worker keeps restarting | Crash on start | Read the first error line in Logs |
+| Deploy fails on health check | `/health` not reached | Check Start Command is `npm start` and Health Check Path is `/health` |
+| `No key found` | env variable empty | Add `FIREBASE_SERVICE_ACCOUNT_JSON` |
+| `not valid JSON` | paste incomplete | Paste the full JSON again |
+| `This key belongs to ...` | key from another project | Generate a key for project-dev-47d7a |
+| Service shows "sleeping" or pushes missed | pinger not set or stopped | Check UptimeRobot monitor is Up |
+| `push failed ... messaging/...` | FCM rejected the send | Copy that line and check the error |
+| `database listener error` | database or permission problem | Check the key's role and the database URL |

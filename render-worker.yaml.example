@@ -1,0 +1,13 @@
+# Only if you pay for a Background Worker instead. Rename to render.yaml to use it.
+services:
+  - type: worker
+    name: project-dev-push-listener
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
