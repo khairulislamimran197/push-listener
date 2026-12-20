@@ -105,9 +105,28 @@ async function pushOne(snap) {
 }
 
 // 1) Remember what already exists, so old notifications are not pushed again on each start.
-ref.once("value").then((all) => {
-  all.forEach((c) => { known.add(c.key); });
-  console.log(`Ignoring ${known.size} existing notification(s).`);
+// A notification written while the service was asleep or restarting is still pushed, but only if it is
+// recent (last 30 minutes) and has no pushStatus yet. Older entries are never pushed again.
+const CATCH_UP_MS = 30 * 60 * 1000;
+
+ref.once("value").then(async (all) => {
+  const now = Date.now();
+  let caught = 0;
+  const pending = [];
+  all.forEach((c) => {
+    known.add(c.key);
+    const v = c.val() || {};
+    const at = Number(v.at) || 0;
+    if (!v.pushStatus && at > 0 && now - at < CATCH_UP_MS && (v.title || v.message)) {
+      pending.push(c);
+    }
+  });
+  console.log(`Known ${known.size} existing notification(s). Catch-up: ${pending.length}.`);
+  for (const c of pending) {
+    caught += 1;
+    await pushOne(c);
+  }
+  if (caught) console.log(`Caught up ${caught} recent notification(s).`);
 
   // 2) Push only entries added after this point.
   ref.on("child_added", (snap) => {

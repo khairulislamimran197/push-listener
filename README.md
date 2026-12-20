@@ -77,6 +77,17 @@ service does not listen for notifications, so pushes would be missed. Use a free
 The pinger's requests keep the service awake. Outgoing connections to Firebase do not count as activity,
 so the pinger is needed.
 
+## 7b. Always-on: what really keeps it running
+
+- **Free Web Service + UptimeRobot (this guide):** works in practice, because the pinger keeps the
+  service from sleeping. It is not guaranteed. Render may still restart or redeploy it.
+- **Catch-up after a restart:** when the service starts, it pushes any notification that is less than
+  30 minutes old and has no `pushStatus`. So a short restart does not lose a push.
+- **Guaranteed always-on:** a paid Render **Web Service** on the Starter plan does not sleep. Set
+  `plan: starter` in `render.yaml`. This costs money, but it is the only option that does not depend on a pinger.
+
+Check Render's pricing page for the current price.
+
 ## 8. End-to-end test
 
 1. Admin app → Notify → Send notification.
